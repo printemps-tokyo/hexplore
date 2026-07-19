@@ -4,6 +4,7 @@
 import math
 import os
 import struct
+import zipfile
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -114,12 +115,26 @@ def make_wav(path: str) -> None:
         f.write(b"RIFF" + struct.pack("<I", len(body)) + body)
 
 
+def make_zip(path: str) -> None:
+    with zipfile.ZipFile(path, "w") as z:
+        info = zipfile.ZipInfo("hello.txt", date_time=(2026, 7, 19, 12, 0, 0))
+        z.writestr(info, "Hello from hexplore!\n", zipfile.ZIP_STORED)
+        info2 = zipfile.ZipInfo("notes/readme.md", date_time=(2026, 7, 19, 12, 0, 0))
+        z.writestr(
+            info2,
+            "# notes\n" + "compression makes repeated text small. " * 8,
+            zipfile.ZIP_DEFLATED,
+        )
+        z.comment = b"made by hexplore testdata generator"
+
+
 def main() -> None:
     os.makedirs(OUT, exist_ok=True)
     make_png(os.path.join(OUT, "sample.png"))
     make_gif(os.path.join(OUT, "sample.gif"))
     make_wav(os.path.join(OUT, "sample.wav"))
-    print("wrote sample.png / sample.gif / sample.wav")
+    make_zip(os.path.join(OUT, "sample.zip"))
+    print("wrote sample.png / sample.gif / sample.wav / sample.zip")
 
 
 if __name__ == "__main__":

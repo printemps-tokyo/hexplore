@@ -11,10 +11,11 @@ pub const render = @import("render.zig");
 pub const png = @import("formats/png.zig");
 pub const gif = @import("formats/gif.zig");
 pub const wav = @import("formats/wav.zig");
+pub const zip = @import("formats/zip.zig");
 
 /// Format registry. Adding a format = a new src/formats/*.zig exporting a
 /// `def: core.FormatDef` plus one entry here.
-pub const formats = [_]core.FormatDef{ png.def, gif.def, wav.def };
+pub const formats = [_]core.FormatDef{ png.def, gif.def, wav.def, zip.def };
 
 /// Pick a format by sniffing magic bytes; null means "unknown, fall back
 /// to a plain dump".

@@ -30,6 +30,7 @@ after the end-of-file marker.
 | png | PNG image | chunk framing, big-endian lengths, CRC-32, IHDR/pHYs/tEXt fields |
 | gif | GIF image | logical screen descriptor, color tables, sub-block chains, GIF89a extensions |
 | wav | WAV audio | RIFF container, little-endian chunks, fmt fields, word-alignment padding |
+| zip | ZIP archive | PK records, local headers vs central directory, MS-DOS timestamps, end record |
 
 Unknown formats fall back to a plain hex dump. Run `hexplore --list` for the
 registry.

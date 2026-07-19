@@ -4,6 +4,7 @@ const render = @import("render.zig");
 const png = @import("formats/png.zig");
 const gif = @import("formats/gif.zig");
 const wav = @import("formats/wav.zig");
+const zip = @import("formats/zip.zig");
 
 const testing = std.testing;
 
@@ -202,6 +203,118 @@ test "wav: truncated file does not crash" {
     var cut: usize = 12;
     while (cut < full.len) : (cut += 1) {
         const regions = try parseWith(wav.def, full[0..cut], arena);
+        try checkInvariants(regions, cut);
+    }
+}
+
+/// Minimal complete ZIP: one stored entry "a.txt" = "hi", one central
+/// directory entry, and the end record. Offsets are hand-computed:
+/// local header 30 + 5 (name) + 2 (data) = 37, central entry 46 + 5 = 51.
+fn tinyZip(arena: std.mem.Allocator) ![]u8 {
+    var buf: std.ArrayList(u8) = .empty;
+    const crc = std.hash.Crc32.hash("hi");
+    var tmp4: [4]u8 = undefined;
+    var tmp2: [2]u8 = undefined;
+
+    // Local file header.
+    try buf.appendSlice(arena, "PK\x03\x04");
+    try buf.appendSlice(arena, &[_]u8{ 20, 0, 0, 0, 0, 0 }); // version, flags, method=stored
+    try buf.appendSlice(arena, &[_]u8{ 0x21, 0x84, 0x32, 0x5b }); // dos time/date
+    std.mem.writeInt(u32, &tmp4, crc, .little);
+    try buf.appendSlice(arena, &tmp4);
+    try buf.appendSlice(arena, &[_]u8{ 2, 0, 0, 0, 2, 0, 0, 0 }); // sizes
+    try buf.appendSlice(arena, &[_]u8{ 5, 0, 0, 0 }); // name len 5, extra 0
+    try buf.appendSlice(arena, "a.txt");
+    try buf.appendSlice(arena, "hi");
+
+    // Central directory entry (offset 37).
+    const cd_off = buf.items.len;
+    try buf.appendSlice(arena, "PK\x01\x02");
+    try buf.appendSlice(arena, &[_]u8{ 20, 3, 20, 0, 0, 0, 0, 0 }); // made by unix, needed, flags, method
+    try buf.appendSlice(arena, &[_]u8{ 0x21, 0x84, 0x32, 0x5b });
+    std.mem.writeInt(u32, &tmp4, crc, .little);
+    try buf.appendSlice(arena, &tmp4);
+    try buf.appendSlice(arena, &[_]u8{ 2, 0, 0, 0, 2, 0, 0, 0 });
+    try buf.appendSlice(arena, &[_]u8{ 5, 0, 0, 0, 0, 0 }); // name/extra/comment lens
+    try buf.appendSlice(arena, &[_]u8{ 0, 0, 0, 0 }); // disk, internal attrs
+    try buf.appendSlice(arena, &[_]u8{ 0, 0, 0xa4, 0x81 }); // external attrs (0644 unix)
+    try buf.appendSlice(arena, &[_]u8{ 0, 0, 0, 0 }); // local header offset
+    try buf.appendSlice(arena, "a.txt");
+    const cd_size = buf.items.len - cd_off;
+
+    // End of central directory.
+    try buf.appendSlice(arena, "PK\x05\x06");
+    try buf.appendSlice(arena, &[_]u8{ 0, 0, 0, 0, 1, 0, 1, 0 });
+    std.mem.writeInt(u32, &tmp4, @intCast(cd_size), .little);
+    try buf.appendSlice(arena, &tmp4);
+    std.mem.writeInt(u32, &tmp4, @intCast(cd_off), .little);
+    try buf.appendSlice(arena, &tmp4);
+    std.mem.writeInt(u16, &tmp2, 0, .little);
+    try buf.appendSlice(arena, &tmp2);
+    return buf.items;
+}
+
+test "zip: valid archive is fully annotated" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const bytes = try tinyZip(arena);
+    try testing.expect(zip.def.detect(bytes));
+    try testing.expect(!png.def.detect(bytes));
+
+    const regions = try parseWith(zip.def, bytes, arena);
+    try checkInvariants(regions, bytes.len);
+    try testing.expect(hasLabelContaining(regions, "local file header"));
+    try testing.expect(hasLabelContaining(regions, "file name = \"a.txt\""));
+    try testing.expect(hasLabelContaining(regions, "stored, no compression"));
+    try testing.expect(hasLabelContaining(regions, "central directory entry"));
+    try testing.expect(hasLabelContaining(regions, "end of central directory"));
+    try testing.expect(hasLabelContaining(regions, "total entries = 1"));
+    try testing.expect(!hasLabelContaining(regions, "truncated"));
+
+    var covered: usize = 0;
+    for (regions) |r| {
+        const end = r.offset + r.len;
+        if (end > covered) covered = end;
+    }
+    try testing.expectEqual(bytes.len, covered);
+}
+
+test "zip: empty archive (end record only)" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const bytes = "PK\x05\x06" ++ "\x00" ** 18;
+    try testing.expect(zip.def.detect(bytes));
+    const regions = try parseWith(zip.def, bytes, arena);
+    try checkInvariants(regions, bytes.len);
+    try testing.expect(hasLabelContaining(regions, "end of central directory"));
+}
+
+test "zip: lying size fields are flagged, never over-read" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const bytes = try tinyZip(arena);
+    // Claim a huge compressed size in the local header (offset 18).
+    std.mem.writeInt(u32, bytes[18..22], 0xffff_ffff, .little);
+    const regions = try parseWith(zip.def, bytes, arena);
+    try checkInvariants(regions, bytes.len);
+    try testing.expect(hasLabelContaining(regions, "truncated"));
+}
+
+test "zip: truncated archive does not crash" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const full = try tinyZip(arena);
+    var cut: usize = 4;
+    while (cut < full.len) : (cut += 1) {
+        const regions = try parseWith(zip.def, full[0..cut], arena);
         try checkInvariants(regions, cut);
     }
 }
