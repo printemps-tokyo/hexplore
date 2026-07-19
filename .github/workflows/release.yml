@@ -1,0 +1,36 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Pinned compiler; Zig cross-compiles all targets from one host.
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+
+      - name: Cross-compile
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for target in x86_64-linux-musl aarch64-linux-musl x86_64-macos aarch64-macos; do
+            zig build -Dtarget="$target" -Doptimize=ReleaseSafe --prefix "out/$target"
+            tar -C "out/$target/bin" -czf "dist/hexplore-${GITHUB_REF_NAME}-${target}.tar.gz" hexplore
+          done
+          (cd dist && shasum -a 256 ./*.tar.gz > SHA256SUMS)
+
+      - name: Upload release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.tar.gz
+            dist/SHA256SUMS
