@@ -1,0 +1,14 @@
+.{
+    .name = .hexplore,
+    .version = "0.1.0",
+    .minimum_zig_version = "0.16.0",
+    .fingerprint = 0xb3ab2243bdf2d0cb, // Changing this has security and trust implications.
+    .dependencies = .{},
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "LICENSE",
+        "README.md",
+    },
+}
