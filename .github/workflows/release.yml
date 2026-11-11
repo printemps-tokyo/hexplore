@@ -11,7 +11,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Pinned compiler; Zig cross-compiles all targets from one host.
       - uses: mlugg/setup-zig@v2
@@ -29,7 +29,7 @@ jobs:
           (cd dist && shasum -a 256 ./*.tar.gz > SHA256SUMS)
 
       - name: Upload release assets
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: |
             dist/*.tar.gz
