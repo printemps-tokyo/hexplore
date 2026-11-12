@@ -10,7 +10,7 @@ const hexplore = @import("hexplore");
 const core = hexplore.core;
 const render = hexplore.render;
 
-const version = "0.1.0";
+const version = "0.2.0";
 
 const usage =
     \\hexplore — annotated hex dump for well-known binary formats

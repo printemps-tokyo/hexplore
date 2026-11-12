@@ -23,7 +23,7 @@ scrolling dump (no TUI). It also flags problems as it goes: CRC mismatches,
 truncated chunks, size fields that disagree with the file, and bytes hiding
 after the end-of-file marker.
 
-## Supported formats (v1)
+## Supported formats
 
 | id  | format | what you learn |
 |-----|--------|----------------|
@@ -31,6 +31,10 @@ after the end-of-file marker.
 | gif | GIF image | logical screen descriptor, color tables, sub-block chains, GIF89a extensions |
 | wav | WAV audio | RIFF container, little-endian chunks, fmt fields, word-alignment padding |
 | zip | ZIP archive | PK records, local headers vs central directory, MS-DOS timestamps, end record |
+| jpeg | JPEG image | marker segments, JFIF and Exif (a TIFF header inside), quantization and Huffman tables, frame and scan headers, entropy-coded data with stuffed FF 00 bytes, bytes hiding after EOI |
+| pdf | PDF document | the header and binary comment, numbered objects, stream `/Length` checked against the bytes, the xref table with every offset checked, trailer, `startxref`, `%%EOF`, incremental updates |
+| elf | ELF executable or object | 32/64-bit and byte order from e_ident, the header fields, program headers (segments with rwx and file-to-memory mapping), section contents named through `.shstrtab`, section headers |
+| wasm | WebAssembly module | the `\0asm` header, sections with LEB128 sizes, function signatures, imports and exports, memory limits, function bodies, custom sections, section order |
 
 Unknown formats fall back to a plain hex dump. Run `hexplore --list` for the
 registry.

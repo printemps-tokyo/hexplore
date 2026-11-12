@@ -128,13 +128,110 @@ def make_zip(path: str) -> None:
         z.comment = b"made by hexplore testdata generator"
 
 
+def make_jpeg(path: str) -> None:
+    """An 8x8 mid-gray baseline JPEG with one-code Huffman tables: the scan is
+    a single byte (DC difference 0, then end-of-block, padded with 1 bits)."""
+
+    def seg(marker: int, body: bytes) -> bytes:
+        return bytes((0xFF, marker)) + struct.pack(">H", len(body) + 2) + body
+
+    tiff = b"MM" + struct.pack(">HI", 42, 8) + struct.pack(">H", 0) + struct.pack(">I", 0)
+    body = (
+        b"\xff\xd8"
+        + seg(0xE0, b"JFIF\x00" + bytes((1, 1, 1)) + struct.pack(">HH", 72, 72) + bytes((0, 0)))
+        + seg(0xE1, b"Exif\x00\x00" + tiff)
+        + seg(0xFE, b"hexplore sample")
+        + seg(0xDB, bytes((0,)) + bytes([1] * 64))
+        + seg(0xC0, bytes((8,)) + struct.pack(">HH", 8, 8) + bytes((1, 1, 0x11, 0)))
+        + seg(0xC4, bytes((0x00, 1)) + bytes(15) + bytes((0,)))
+        + seg(0xC4, bytes((0x10, 1)) + bytes(15) + bytes((0,)))
+        + seg(0xDA, bytes((1, 1, 0x00, 0, 63, 0)))
+        + b"\x3f"
+        + b"\xff\xd9"
+    )
+    with open(path, "wb") as f:
+        f.write(body)
+
+
+def make_pdf(path: str) -> None:
+    """A one-page PDF whose xref offsets are computed, not typed."""
+    content = b"BT /F1 24 Tf 72 720 Td (hexplore) Tj ET"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R"
+        b" /Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out = bytearray(b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n")
+    offsets = []
+    for i, obj in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + obj + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n" % (len(objects) + 1)
+    out += b"0000000000 65535 f\r\n"
+    for off in offsets:
+        out += b"%010d 00000 n\r\n" % off
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
+    with open(path, "wb") as f:
+        f.write(out)
+
+
+def make_elf(path: str) -> None:
+    """A minimal x86-64 Linux executable: exit(0), with .text and .shstrtab."""
+    base = 0x400000
+    code = bytes.fromhex("b83c000000" "31ff" "0f05")  # mov eax,60; xor edi,edi; syscall
+    shstrtab = b"\x00.text\x00.shstrtab\x00"
+    text_off = 64 + 56
+    str_off = text_off + len(code)
+    sh_off = (str_off + len(shstrtab) + 7) & ~7
+    ehdr = b"\x7fELF" + bytes((2, 1, 1, 0)) + bytes(8)
+    ehdr += struct.pack("<HHIQQQIHHHHHH", 2, 62, 1, base + text_off, 64, sh_off, 0, 64, 56, 1, 64, 3, 2)
+    phdr = struct.pack("<IIQQQQQQ", 1, 5, 0, base, base, str_off, str_off, 0x1000)
+    shdrs = bytes(64)
+    shdrs += struct.pack("<IIQQQQIIQQ", 1, 1, 6, base + text_off, text_off, len(code), 0, 0, 1, 0)
+    shdrs += struct.pack("<IIQQQQIIQQ", 7, 3, 0, 0, str_off, len(shstrtab), 0, 0, 1, 0)
+    body = ehdr + phdr + code + shstrtab
+    body += bytes(sh_off - len(body)) + shdrs
+    with open(path, "wb") as f:
+        f.write(body)
+
+
+def make_wasm(path: str) -> None:
+    """(func (export "add") (param i32 i32) (result i32)) plus one memory page."""
+
+    def section(sid: int, content: bytes) -> bytes:
+        return bytes((sid, len(content))) + content
+
+    def name(s: bytes) -> bytes:
+        return bytes((len(s),)) + s
+
+    body = (
+        b"\x00asm" + struct.pack("<I", 1)
+        + section(1, bytes((1, 0x60, 2, 0x7F, 0x7F, 1, 0x7F)))
+        + section(3, bytes((1, 0)))
+        + section(5, bytes((1, 0, 1)))
+        + section(7, bytes((2,)) + name(b"add") + bytes((0, 0)) + name(b"memory") + bytes((2, 0)))
+        + section(10, bytes((1, 7, 0, 0x20, 0, 0x20, 1, 0x6A, 0x0B)))
+        + section(0, name(b"hexplore") + b"sample")
+    )
+    with open(path, "wb") as f:
+        f.write(body)
+
+
 def main() -> None:
     os.makedirs(OUT, exist_ok=True)
     make_png(os.path.join(OUT, "sample.png"))
     make_gif(os.path.join(OUT, "sample.gif"))
     make_wav(os.path.join(OUT, "sample.wav"))
     make_zip(os.path.join(OUT, "sample.zip"))
-    print("wrote sample.png / sample.gif / sample.wav / sample.zip")
+    make_jpeg(os.path.join(OUT, "sample.jpg"))
+    make_pdf(os.path.join(OUT, "sample.pdf"))
+    make_elf(os.path.join(OUT, "sample.elf"))
+    make_wasm(os.path.join(OUT, "sample.wasm"))
+    print("wrote sample.png / .gif / .wav / .zip / .jpg / .pdf / .elf / .wasm")
 
 
 if __name__ == "__main__":
